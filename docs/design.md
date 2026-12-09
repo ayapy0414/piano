@@ -90,6 +90,94 @@
 
 生成用のプロンプトは `design/characters/prompts.json` にある(羽の追加は未反映)。
 
+### 2.4 キャラクターのデータの持ち方
+
+**「決まっている情報(定義)」と「子どもの進み具合(状態)」を分ける。**
+
+| 種類 | 中身 | 置き場所 | 変わるか |
+|---|---|---|---|
+| 妖精の定義 | 名前、動物、テーマ色、パーツ画像、付け位置、セリフ、ビート | アプリに同梱するJSON | アプリの更新でだけ変わる |
+| アイテムの定義 | 種類(どこに付けるか)、値段(お星さま)、画像 | アプリに同梱するJSON | 同上 |
+| 子どもの状態 | 仲間になった妖精、持っているアイテム、各妖精の着こなし、右手・左手の担当、お星さまの数 | 端末に保存(SwiftData) | 遊ぶたびに変わる |
+
+- 定義と状態は、`"kira"` `"tiara_treble"` のような**変わらない文字列のID**でつなぐ。表示名を変えても、保存データが壊れない
+- 定義に「子どもの状態」を書き込まない。アイテムを追加しても、今までの保存データはそのまま使える
+
+**妖精の定義(例)**
+```swift
+struct FairyDefinition: Codable, Identifiable {
+    let id: String              // "kira"
+    let name: String            // "きらちゃん"
+    let animal: String          // "fox"
+    let themeColor: String      // "#FFD54A"
+    let defaultHand: Hand?      // .right / .left / nil(あとから仲間になる妖精)
+    let unlockStars: Int        // 仲間になるのに必要なお星さま(最初の2人は0)
+    let parts: [PartLayer]      // 体、顔、髪、しっぽ、耳、羽 …
+    let anchors: [Slot: Point]  // アクセサリーを付ける位置(頭、耳、背中、手)
+    let voice: [VoiceEvent: [String]]  // 場面ごとの音声ファイル名(複数あればランダム)
+    let beatStyle: String       // "bell", "poko", "tambourine", "slow"
+}
+
+enum Hand: String, Codable { case right, left }
+enum Slot: String, Codable { case head, ear, outfit, back, handheld }
+enum VoiceEvent: String, Codable {
+    case askReady, letsGo, count, correct, hintNoteName, hintFinger, nextIsMine, finale, idleCallToPiano
+}
+
+struct PartLayer: Codable {
+    let image: String           // "kira_body"
+    let z: Int                  // 重ね順
+    let tintable: Bool          // 服など、アプリで色を付けるパーツ
+}
+```
+
+**アイテムの定義(例)**
+```swift
+struct ItemDefinition: Codable, Identifiable {
+    let id: String              // "tiara_treble"
+    let name: String            // "ト音記号のティアラ"
+    let slot: Slot              // どこに付けるか
+    let price: Int              // お星さまの数
+    let image: String
+    let z: Int
+}
+
+struct OutfitColor: Codable, Identifiable {
+    let id: String              // "lavender"
+    let color: String           // "#C9B5E6"
+    let price: Int
+}
+```
+
+**子どもの状態(SwiftData)**
+```swift
+@Model final class PlayerState {
+    var stars: Int
+    var unlockedFairyIDs: [String]
+    var ownedItemIDs: [String]
+    var ownedColorIDs: [String]
+    var rightHandFairyID: String      // "kira"
+    var leftHandFairyID: String       // "moko"
+    var outfits: [FairyOutfit]
+}
+
+@Model final class FairyOutfit {
+    var fairyID: String
+    var colorID: String?              // 服の色
+    var equipped: [String: String]    // Slot → アイテムID(1つの場所に1つ)
+}
+```
+
+**画面に出すとき**
+- 妖精の定義のパーツ + 着ているアイテムを、z(重ね順)で並べて重ねる
+- `tintable` のパーツには、選んだ服の色を付ける
+- アイテムは、妖精ごとの `anchors` の位置に置く。体の形はどの妖精もほぼ同じにして、付け位置の違いだけで全員に同じアイテムを使えるようにする
+- 動き(跳ねる、首をかしげる、ハイタッチなど)はパーツの重なりごと動かすので、着せ替えた姿のまま踊れる
+
+**セリフ**
+- 場面(`VoiceEvent`)ごとに、妖精ごとの音声を持つ。同じ場面でも妖精によって言い方を変えられる
+- 「ミ だよ〜」のように音名が入るセリフは、「ド」〜「シ」の音声を別に録り、つなげて鳴らす
+
 ## 3. 打ち込み(親向け)
 
 ペアレンタルゲート(保護者だけが通れる確認画面)の先に置く。
